@@ -542,6 +542,7 @@ $actionError = [
     'award_too_early'           => 'The award may only be made after the 5-day period to repudiate the agreement, and not before the last arbitration hearing.',
     'coverage_reason'           => 'Choose the legal ground for excluding the complaint (and explain it in the notes if you chose "Other").',
     'finality_period_open'      => 'Finality can only be confirmed after the 10-day period has ended.',
+    'comply_by_invalid'         => 'The "carried out by" date must be on or after the settlement date and within 6 months of it.',
     'execution_period_lapsed'   => 'More than 6 months have passed since the settlement; it can no longer be executed by the Lupon.',
     'execution_hearing_date'    => 'The hearing on the motion must be set no later than 5 days after the motion was filed.',
     'compliance_period_open'    => 'The Notice of Execution may only be issued after the 5-day voluntary compliance period.',
@@ -1570,13 +1571,23 @@ $kpTabNames = ['review' => 'Review', 'mediation' => 'Mediation', 'pangkat' => 'P
                                 <label>Settlement Date <span>*</span></label>
                                 <input type="date" name="settlement_date" required value="<?= $today ?>" max="<?= $today ?>">
                             </div>
+                            <div class="kp-field">
+                                <label class="kp-check-label"><input type="checkbox" name="complied_at_signing" value="1" data-kp-carried-out> The terms were carried out when the settlement was signed</label>
+                                <small class="kp-field-hint">For example, the payment was made or the apology was given right there. The case is closed today; a party may still repudiate within 10 days.</small>
+                            </div>
+                            <div class="kp-field" data-kp-comply-by>
+                                <label>To Be Carried Out By (optional)</label>
+                                <input type="date" name="comply_by" min="<?= $today ?>" max="<?= date('Y-m-d', strtotime($today . ' +6 months')) ?>">
+                                <small class="kp-field-hint">The date the parties agreed on, for example 5 months from now. It cannot be later than 6 months after the settlement, the limit for barangay enforcement.</small>
+                            </div>
                             <div class="kp-form-actions">
                                 <button type="submit" class="kp-btn kp-btn-primary"><i class="uil uil-file-check-alt"></i> Record Settlement</button>
                             </div>
                         </form>
                         <?php endif; ?>
 
-                        <?php if ($kpStatus === 'settlement_repudiation' && $activeSettlement && $today <= $activeSettlement['repudiation_deadline']): ?>
+                        <?php if ($activeSettlement && $today <= $activeSettlement['repudiation_deadline']
+                            && ($kpStatus === 'settlement_repudiation' || ($kpStatus === 'closed' && (int)$activeSettlement['complied_at_signing'] === 1))): ?>
                         <details class="kp-fold">
                         <summary><i class="uil uil-file-block-alt"></i> Record Repudiation (KP Form #17)<span>Only if a party repudiates: show</span></summary>
                         <div class="kp-fold-body">
@@ -1629,10 +1640,15 @@ $kpTabNames = ['review' => 'Review', 'mediation' => 'Mediation', 'pangkat' => 'P
                                 <span class="kp-stl-date"><?= date('M d, Y', strtotime($stl['settlement_date'])) ?></span>
                             </div>
                             <div class="kp-stl-terms"><?= nl2br(htmlspecialchars($stl['terms'])) ?></div>
+                            <?php if (!empty($stl['comply_by'])): ?>
+                            <div class="kp-stl-footer"><span><i class="uil uil-calendar-alt"></i> To be carried out by: <strong><?= date('M d, Y', strtotime($stl['comply_by'])) ?></strong></span></div>
+                            <?php endif; ?>
                             <div class="kp-stl-footer">
                                 <span><?= $stl['settlement_type'] === 'amicable' ? 'Repudiation' : 'Nullification' ?> period ends: <strong><?= date('M d, Y', strtotime($stl['repudiation_deadline'])) ?></strong></span>
                                 <?php if ($stl['repudiated']): ?>
                                 <span class="kp-badge-red">REPUDIATED</span>
+                                <?php elseif ((int)$stl['complied_at_signing'] === 1): ?>
+                                <span class="kp-badge-green">CARRIED OUT AT SIGNING</span>
                                 <?php elseif ($stl['final_at']): ?>
                                 <span class="kp-badge-green">FINAL &amp; EXECUTORY</span>
                                 <?php else: ?>
@@ -1818,8 +1834,14 @@ $kpTabNames = ['review' => 'Review', 'mediation' => 'Mediation', 'pangkat' => 'P
                         <?php elseif ($kpStatus === 'compliance_monitoring'): ?>
                         <div class="kp-info-box kp-info-success">
                             <i class="uil uil-eye"></i>
-                            <div><strong>Compliance Monitoring Active</strong><p>The Lupon may execute the settlement/award until <?= $executionLimit ? date('M d, Y', strtotime($executionLimit)) : '—' ?> (6 months from the settlement date).</p></div>
+                            <div><strong>Compliance Monitoring Active</strong><p>The Lupon may execute the settlement/award until <?= $executionLimit ? date('M d, Y', strtotime($executionLimit)) : '—' ?> (6 months from the settlement date).<?php if (!empty($finalSettlement['comply_by'])): ?> The parties agreed to carry out the terms by <strong><?= date('M d, Y', strtotime($finalSettlement['comply_by'])) ?></strong>.<?php endif; ?></p></div>
                         </div>
+                        <?php if (!empty($finalSettlement['comply_by']) && $today > $finalSettlement['comply_by']): ?>
+                        <div class="kp-info-box" style="border-left: 3px solid #b45309; background:#fffbeb; margin-top:12px;">
+                            <i class="uil uil-exclamation-triangle" style="color:#b45309;"></i>
+                            <div><strong>The agreed date has passed</strong><p>The terms were due on <?= date('M d, Y', strtotime($finalSettlement['comply_by'])) ?>. If they were not carried out, record the non-compliance below.</p></div>
+                        </div>
+                        <?php endif; ?>
                         <h4 class="kp-sub-title">Did the parties comply?</h4>
                         <div class="kp-ex-choices">
                             <form method="POST" action="kp_compliance.php" class="kp-ex-choice">
@@ -1846,6 +1868,11 @@ $kpTabNames = ['review' => 'Review', 'mediation' => 'Mediation', 'pangkat' => 'P
                                 <textarea name="notes" rows="2" placeholder="Optional note"></textarea>
                                 <button type="submit" class="kp-btn kp-btn-outline kp-btn-sm"><i class="uil uil-exclamation-circle"></i> Record Non-compliance</button>
                             </form>
+                        </div>
+                        <?php elseif ($kpStatus === 'closed' && $activeSettlement && (int)$activeSettlement['complied_at_signing'] === 1): ?>
+                        <div class="kp-info-box kp-info-success">
+                            <i class="uil uil-check-circle"></i>
+                            <div><strong>Nothing to monitor</strong><p>The terms were carried out when the settlement was signed, so the case was closed that day.</p></div>
                         </div>
                         <?php else: ?>
                         <div class="kp-info-box">
@@ -2192,6 +2219,16 @@ $kpTabNames = ['review' => 'Review', 'mediation' => 'Mediation', 'pangkat' => 'P
 </div><!-- /.main -->
 
 <script>
+// Settlement carried out at signing: no "carried out by" date is needed.
+document.querySelectorAll('[data-kp-carried-out]').forEach(function (box) {
+    const dateField = box.closest('form').querySelector('[data-kp-comply-by]');
+    const sync = function () {
+        dateField.hidden = box.checked;
+        if (box.checked) dateField.querySelector('input').value = '';
+    };
+    box.addEventListener('change', sync);
+    sync();
+});
 // ── Tab Switching ──
 // "Meeting held": bring the members form (step 2) into view.
 function kpGoToPangkatForm() {
@@ -2434,6 +2471,10 @@ document.querySelectorAll('form').forEach(form => {
 .kp-field input, .kp-field select, .kp-field textarea { width: 100%; padding: 9px 12px; font-size: 13px; border: 1px solid #e2e8f0; border-radius: 9px; background: #fafbff; color: #1f2937; outline: none; resize: vertical; box-sizing: border-box; }
 .kp-field input:focus, .kp-field select:focus, .kp-field textarea:focus { border-color: #3b82f6; box-shadow: 0 0 0 3px #dbeafe; }
 .kp-field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.kp-field .kp-check-label { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; text-transform: none; letter-spacing: 0; color: #1f2937; cursor: pointer; }
+.kp-field .kp-check-label input { width: auto; margin: 0; }
+.kp-field-hint { display: block; font-size: 11.5px; color: #64748b; }
+.kp-field[hidden] { display: none; }
 
 .kp-form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 

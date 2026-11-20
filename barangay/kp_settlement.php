@@ -3,7 +3,9 @@
  * KP Settlement Action Handler
  * Records amicable settlements (KP Form 16), sworn repudiations within the
  * 10-day period (KP Form 17 → KP Form 20), and confirms finality once the
- * repudiation/nullification period has lapsed.
+ * repudiation/nullification period has lapsed. A settlement whose terms were
+ * carried out when it was signed closes the case that day; it may still be
+ * repudiated within the 10 days.
  */
 session_start();
 
@@ -55,6 +57,8 @@ switch ($action) {
     case 'record':
         $terms          = trim($_POST['terms'] ?? '');
         $settlementDate = trim($_POST['settlement_date'] ?? '');
+        $carriedOut     = ($_POST['complied_at_signing'] ?? '') === '1';
+        $complyBy       = $carriedOut ? '' : trim($_POST['comply_by'] ?? '');
         $stageMap = ['mediation_settled' => 'mediation', 'conciliation_settled' => 'conciliation'];
 
         if (!isset($stageMap[$kpStatus])) {
@@ -63,24 +67,46 @@ switch ($action) {
         if ($terms === '' || $settlementDate === '' || $settlementDate > $today) {
             $fail('invalid_input');
         }
+        // The parties may agree on a later date, but the barangay can enforce only within 6 months (LGC Sec. 417).
+        if ($complyBy !== '' && ($complyBy < $settlementDate || $complyBy > date('Y-m-d', strtotime($settlementDate . ' +6 months')))) {
+            $fail('comply_by_invalid');
+        }
         if (!kp_transition_case($conn, $caseId, 'settlement_repudiation')) {
             $fail('invalid_transition');
         }
 
         $stage    = $stageMap[$kpStatus];
         $deadline = date('Y-m-d', strtotime($settlementDate . ' +10 days'));
+        $complyByValue = $complyBy !== '' ? $complyBy : null;
+        $carriedOutValue = $carriedOut ? 1 : 0;
         $stmt = $conn->prepare(
-            "INSERT INTO kp_settlements (case_id, settlement_type, stage, terms, settlement_date, repudiation_deadline, created_by)
-             VALUES (?, 'amicable', ?, ?, ?, ?, ?)"
+            "INSERT INTO kp_settlements (case_id, settlement_type, stage, terms, settlement_date, repudiation_deadline, comply_by, complied_at_signing, created_by)
+             VALUES (?, 'amicable', ?, ?, ?, ?, ?, ?, ?)"
         );
-        $stmt->bind_param('issssi', $caseId, $stage, $terms, $settlementDate, $deadline, $userId);
+        $stmt->bind_param('isssssii', $caseId, $stage, $terms, $settlementDate, $deadline, $complyByValue, $carriedOutValue, $userId);
         $stmt->execute();
         $stmt->close();
 
         kp_log_event($conn, $caseId, 'settlement', 'settlement_repudiation', 'settlement_recorded',
             'Amicable Settlement recorded (' . $stage . ')',
-            "Terms: {$terms}\nRepudiation period ends: " . date('M d, Y', strtotime($deadline)),
+            "Terms: {$terms}\nRepudiation period ends: " . date('M d, Y', strtotime($deadline))
+                . ($complyByValue ? "\nTo be carried out by: " . date('M d, Y', strtotime($complyByValue)) : ''),
             $userId);
+
+        // Terms already carried out: nothing to monitor, so the case is closed today.
+        if ($carriedOut) {
+            kp_update_case_status($conn, $caseId, 'closed');
+            $disp = $conn->prepare("UPDATE cases SET kp_disposition = 'settled_complied' WHERE id = ? LIMIT 1");
+            $disp->bind_param('i', $caseId);
+            $disp->execute();
+            $disp->close();
+            kp_log_event($conn, $caseId, 'disposition', 'closed', 'case_closed',
+                'Case closed — the settlement was carried out when signed',
+                'A party may still repudiate the settlement until ' . date('M d, Y', strtotime($deadline)) . '.',
+                $userId);
+            header("Location: case_process.php?id={$caseId}&saved=1#settlement");
+            exit();
+        }
         break;
 
     // ── KP Form 17: sworn repudiation within 10 days → KP Form 20 ──
@@ -91,7 +117,9 @@ switch ($action) {
         $details    = trim($_POST['details'] ?? '');
         $swornDate  = trim($_POST['sworn_date'] ?? '');
 
-        if ($kpStatus !== 'settlement_repudiation' || !$settlement || $settlement['settlement_type'] !== 'amicable') {
+        // A case closed at signing can still be repudiated within the 10 days.
+        $closedAtSigning = $kpStatus === 'closed' && $settlement && (int)$settlement['complied_at_signing'] === 1;
+        if (($kpStatus !== 'settlement_repudiation' && !$closedAtSigning) || !$settlement || $settlement['settlement_type'] !== 'amicable') {
             $fail('invalid_stage');
         }
         if (!in_array($partyRole, ['complainant', 'respondent'], true) || !in_array($ground, ['fraud', 'violence', 'intimidation'], true) || $swornDate === '' || $swornDate > $today) {
@@ -100,7 +128,13 @@ switch ($action) {
         if ($swornDate < $settlement['settlement_date'] || $swornDate > $settlement['repudiation_deadline']) {
             $fail('repudiation_period_lapsed');
         }
-        if (!kp_transition_case($conn, $caseId, 'certified_to_court', 'cfa_settlement_repudiated')) {
+        if ($closedAtSigning) {
+            kp_update_case_status($conn, $caseId, 'certified_to_court');
+            $disp = $conn->prepare("UPDATE cases SET kp_disposition = 'cfa_settlement_repudiated' WHERE id = ? LIMIT 1");
+            $disp->bind_param('i', $caseId);
+            $disp->execute();
+            $disp->close();
+        } elseif (!kp_transition_case($conn, $caseId, 'certified_to_court', 'cfa_settlement_repudiated')) {
             $fail('invalid_transition');
         }
 
