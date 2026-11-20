@@ -101,7 +101,11 @@ if (!function_exists('kp_template_placeholders')) {
 
 if (!function_exists('kp_format_document_address')) {
     /**
-     * Keep official addresses complete while wrapping them at natural commas.
+     * Address for the caption of a KP form, in the barangay's own layout:
+     *   PUROK 5, BRGY. MUÑOZ
+     *   CATBALOGAN CITY, SAMAR
+     * The first line ends at the barangay; the rest goes on the second line.
+     * Other addresses wrap at commas so they stay clear of the Kaso No. column.
      */
     function kp_format_document_address(string $address): string
     {
@@ -114,26 +118,46 @@ if (!function_exists('kp_format_document_address')) {
             array_map('trim', explode(',', $address)),
             static fn(string $part): bool => $part !== ''
         ));
-        if (count($parts) < 2) {
-            return wordwrap($address, 42, "\n", false);
-        }
+        $parts = array_map(
+            static fn(string $part): string => (string)preg_replace('/^(BARANGAY|BRGY\.?)\s+/iu', 'BRGY. ', $part),
+            $parts
+        );
 
-        $lines = [];
-        $current = '';
-        foreach ($parts as $part) {
-            $candidate = $current === '' ? $part : $current . ', ' . $part;
-            if ($current !== '' && strlen($candidate) > 42) {
-                $lines[] = $current;
-                $current = $part;
-            } else {
-                $current = $candidate;
+        $barangayAt = null;
+        foreach ($parts as $i => $part) {
+            if (str_starts_with(mb_strtoupper($part), 'BRGY. ')) {
+                $barangayAt = $i;
+                break;
             }
         }
-        if ($current !== '') {
-            $lines[] = $current;
+        if ($barangayAt !== null && $barangayAt < count($parts) - 1) {
+            $rest = array_slice($parts, $barangayAt + 1);
+            $restText = implode(', ', $rest);
+            // Catbalogan City is in Samar; the barangay's forms always show the province.
+            if (stripos($restText, 'catbalogan') !== false && stripos($address, 'samar') === false) {
+                $rest[] = mb_strtoupper($restText) === $restText ? 'SAMAR' : 'Samar';
+            }
+            $lines = [implode(', ', array_slice($parts, 0, $barangayAt + 1)), implode(', ', $rest)];
+        } else {
+            $lines = [implode(', ', $parts)];
         }
 
-        return implode("\n", $lines);
+        // Long lines break at commas; a single very long part (no commas) wraps between words.
+        $wrapped = [];
+        foreach ($lines as $line) {
+            $current = '';
+            foreach (explode(', ', $line) as $part) {
+                $candidate = $current === '' ? $part : $current . ', ' . $part;
+                if ($current !== '' && mb_strlen($candidate) > 30) {
+                    $wrapped[] = $current;
+                    $current = $part;
+                } else {
+                    $current = $candidate;
+                }
+            }
+            $wrapped[] = mb_strlen($current) > 34 ? wordwrap($current, 34, "\n", false) : $current;
+        }
+        return implode("\n", $wrapped);
     }
 }
 
@@ -555,7 +579,7 @@ if (!function_exists('kp_generate_monthly_transmittal')) {
         $stmt = $conn->prepare("SELECT c.case_id, c.name, c.complained_person, s.settlement_type, s.settlement_date 
             FROM kp_settlements s 
             JOIN cases c ON s.case_id = c.id 
-            WHERE s.final_at IS NOT NULL AND s.repudiated = 0 AND s.settlement_date BETWEEN ? AND ?");
+            WHERE (s.final_at IS NOT NULL OR s.complied_at_signing = 1) AND s.repudiated = 0 AND s.settlement_date BETWEEN ? AND ?");
         if ($stmt) {
             $stmt->bind_param('ss', $startDate, $endDate);
             $stmt->execute();
