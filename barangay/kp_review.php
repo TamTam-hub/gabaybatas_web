@@ -1,7 +1,9 @@
 <?php
 /**
  * KP Review Action Handler
- * Processes intake review decisions for KP cases.
+ * Processes intake review decisions for KP cases. When a filing fee is set,
+ * a covered complaint goes to "awaiting_payment" and is accepted only once
+ * the payment is verified (kp_payment.php).
  */
 session_start();
 
@@ -12,6 +14,7 @@ if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'barangay') {
 
 require_once '../config/database.php';
 require_once '../config/kp.php';
+require_once '../config/payments.php';
 require_once __DIR__ . '/../includes/barangay_auth.php';
 gabaybatas_block_barangay_delete_requests();
 
@@ -49,10 +52,20 @@ if (($_POST['action'] ?? '') === 'set_nature') {
 }
 
 // Validate
-$validDecisions = ['under_review', 'accepted', 'additional_info_required', 'referred', 'not_eligible'];
+$validDecisions = ['under_review', 'accepted', 'awaiting_payment', 'additional_info_required', 'referred', 'not_eligible'];
 if ($caseId <= 0 || !in_array($decision, $validDecisions, true)) {
     header('Location: cases.php');
     exit();
+}
+
+// With a filing fee set, a covered complaint is accepted only after payment; with none, directly.
+$feeRequired = gabaybatas_filing_fee_required($conn);
+if ($decision === 'accepted' && $feeRequired) {
+    header("Location: case_process.php?id={$caseId}&kp_error=payment_required#review");
+    exit();
+}
+if ($decision === 'awaiting_payment' && !$feeRequired) {
+    $decision = 'accepted';
 }
 
 // Verify case exists
@@ -99,14 +112,16 @@ if (!kp_transition_case($conn, $caseId, $decision, $decision === 'not_eligible' 
     exit();
 }
 
-// ── Set mediation deadline (and nature of case) if accepted ──
+// ── Nature of case (chosen when the complaint is found covered) ──
+if (in_array($decision, ['accepted', 'awaiting_payment'], true) && array_key_exists($nature, kp_case_natures())) {
+    $nat = $conn->prepare("UPDATE cases SET kp_nature = ? WHERE id = ? LIMIT 1");
+    $nat->bind_param('si', $nature, $caseId);
+    $nat->execute();
+    $nat->close();
+}
+
+// ── Set mediation deadline if accepted ──
 if ($decision === 'accepted') {
-    if (array_key_exists($nature, kp_case_natures())) {
-        $nat = $conn->prepare("UPDATE cases SET kp_nature = ? WHERE id = ? LIMIT 1");
-        $nat->bind_param('si', $nature, $caseId);
-        $nat->execute();
-        $nat->close();
-    }
     $deadline = date('Y-m-d', strtotime('+15 days'));
     $upd = $conn->prepare("UPDATE cases SET mediation_deadline = ? WHERE id = ? LIMIT 1");
     $upd->bind_param('si', $deadline, $caseId);
@@ -130,6 +145,10 @@ $eventDetails = '';
 if ($decision === 'not_eligible') {
     $eventDetails = 'Ground: ' . kp_not_covered_reasons()[$coverageReason]
         . ($referredTo !== '' ? "\nReferred to: {$referredTo}" : '');
+}
+if ($decision === 'awaiting_payment') {
+    $eventDetails = 'Covered by the Katarungang Pambarangay. Filing fee requested: '
+        . gabaybatas_peso(gabaybatas_payment_settings($conn)['amount']) . '.';
 }
 if ($notes !== '') {
     $eventDetails .= ($eventDetails ? "\n" : '') . "Notes: {$notes}";

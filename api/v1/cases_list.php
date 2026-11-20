@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/_bootstrap.php';
 require_once __DIR__ . '/../../config/kp.php';
+require_once __DIR__ . '/../../config/payments.php';
 
 api_ensure_mobile_tables($conn);
 $user = api_current_user($conn);
@@ -46,7 +47,7 @@ if ($statusFilter !== '' && $statusColumn) {
 
 // Resident app filter: a group of KP statuses ("ongoing" is every status not in another group).
 $statusGroups = [
-    'action_needed' => ['additional_info_required'],
+    'action_needed' => ['additional_info_required', 'awaiting_payment'],
     'under_review'  => ['', 'filed', 'under_review'],
     'resolved'      => ['mediation_settled', 'conciliation_settled', 'arbitration_awarded', 'settlement_repudiation', 'settlement_final',
                         'compliance_monitoring', 'execution_pending', 'execution_completed', 'closed', 'certified_to_court', 'dismissed'],
@@ -220,6 +221,26 @@ if ($result) {
             $messageStage = (string)($absence['stage'] ?? 'mediation');
         }
         $messageContext = [];
+
+        // Filing fee: shown in Track while the case waits for it, and kept afterwards as a record.
+        $payments = $cRowId > 0 ? gabaybatas_case_payments($conn, $cRowId) : [];
+        $lastPayment = $payments[0] ?? null;
+        $payment = null;
+        if ($rawKpStatus === 'awaiting_payment' || $lastPayment) {
+            $feeSettings = gabaybatas_payment_settings($conn);
+            $payment = [
+                'required' => $rawKpStatus === 'awaiting_payment',
+                'amount' => (float)($lastPayment['amount'] ?? $feeSettings['amount']),
+                'amount_label' => gabaybatas_peso((float)($lastPayment['amount'] ?? $feeSettings['amount'])),
+                'status' => (string)($lastPayment['status'] ?? 'none'),
+                'reject_reason' => (string)($lastPayment['reject_reason'] ?? ''),
+                'reference_number' => (string)($lastPayment['reference_number'] ?? ''),
+                'submitted_at' => api_iso_timestamp($lastPayment['submitted_at'] ?? null),
+            ];
+            $messageContext['filing_fee'] = gabaybatas_peso($feeSettings['amount']);
+            $messageContext['payment_status'] = (string)($lastPayment['status'] ?? '');
+            $messageContext['payment_reject_reason'] = (string)($lastPayment['reject_reason'] ?? '');
+        }
         if ($rawKpStatus === 'pangkat_constitution' && $cRowId > 0) {
             $roleNames = ['chairman' => 'Chairman', 'secretary' => 'Secretary'];
             $names = [];
@@ -266,6 +287,7 @@ if ($result) {
             'timeline' => $timeline,
             'next_hearing' => $nextHearing,
             'evidence' => $evidence,
+            'payment' => $payment,
             'created_at' => api_iso_timestamp($row['created_at'] ?? null),
             'updated_at' => api_iso_timestamp($row['updated_at'] ?? null),
         ];

@@ -112,7 +112,6 @@ include('../includes/sidebar_admin.php');
     <div class="page-body">
         <div class="page-header">
             <div>
-                <div class="page-header-title">Change Password</div>
                 <div class="page-header-sub">Update your account password to keep your account secure</div>
             </div>
         </div>

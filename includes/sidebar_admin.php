@@ -37,6 +37,11 @@
             <i class="uil uil-file-alt"></i> Reports
         </a>
 
+        <div class="nav-label">Settings</div>
+        <a href="payment_settings.php" <?= ($page === 'payment_settings.php') ? 'class="active"' : '' ?>>
+            <i class="uil uil-money-bill"></i> Payment Settings
+        </a>
+
         <div class="nav-label">Account</div>
         <a href="change_password.php" <?= ($page === 'change_password.php') ? 'class="active"' : '' ?>>
             <i class="uil uil-lock-alt"></i> Change Password

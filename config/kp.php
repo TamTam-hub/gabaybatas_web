@@ -46,6 +46,7 @@ if (!function_exists('kp_statuses')) {
             'filed'                   => ['label' => 'Filed',                        'parent_status' => 'Pending',     'stage' => 'intake',        'color' => '#6b7280'],
             'under_review'            => ['label' => 'Under Review',                 'parent_status' => 'Pending',     'stage' => 'intake',        'color' => '#f59e0b'],
             'additional_info_required'=> ['label' => 'Additional Info Required',      'parent_status' => 'Pending',     'stage' => 'intake',        'color' => '#ef4444'],
+            'awaiting_payment'        => ['label' => 'Awaiting Filing Fee',          'parent_status' => 'Pending',     'stage' => 'intake',        'color' => '#0ea5e9'],
             'accepted'                => ['label' => 'Accepted for KP Processing',   'parent_status' => 'In Progress', 'stage' => 'intake',        'color' => '#10b981'],
             'referred'                => ['label' => 'Referred',                     'parent_status' => 'In Progress', 'stage' => 'intake',        'color' => '#8b5cf6'],
             'not_eligible'            => ['label' => 'Not Eligible for KP',          'parent_status' => 'Resolved',    'stage' => 'intake',        'color' => '#6b7280'],
@@ -286,6 +287,16 @@ if (!function_exists('kp_resident_status_message')) {
      */
     function kp_resident_status_message(string $status, ?string $disposition, string $stage = '', array $context = []): string
     {
+        // The filing fee: what to do depends on the resident's latest payment.
+        if ($status === 'awaiting_payment') {
+            $fee = (string)($context['filing_fee'] ?? 'the filing fee');
+            return match ((string)($context['payment_status'] ?? '')) {
+                'submitted' => 'Your payment was sent. The barangay is checking it; your complaint will be accepted once it is verified.',
+                'rejected'  => 'Your payment could not be verified' . (($context['payment_reject_reason'] ?? '') !== '' ? ': ' . rtrim((string)$context['payment_reject_reason'], " .") : '') . '. Please pay the filing fee again and send the new receipt.',
+                default     => "The barangay can hear your complaint. Pay the filing fee of {$fee} in the app; your complaint will be accepted once the payment is verified.",
+            };
+        }
+
         // Choosing the Pangkat depends on how far it has gone and why mediation ended.
         if ($status === 'pangkat_constitution') {
             $members = (string)($context['pangkat_members'] ?? '');
@@ -377,7 +388,7 @@ if (!function_exists('kp_allowed_transitions')) {
      */
     function kp_allowed_transitions(): array
     {
-        $review     = ['under_review', 'additional_info_required', 'accepted', 'not_eligible', 'referred'];
+        $review     = ['under_review', 'additional_info_required', 'awaiting_payment', 'accepted', 'not_eligible', 'referred'];
         $mediation  = ['mediation_scheduled', 'mediation_ongoing', 'mediation_settled', 'pangkat_constitution', 'mediation_noshow_complainant', 'arbitration_agreed'];
         $conciliation = ['conciliation_scheduled', 'conciliation_ongoing', 'conciliation_settled', 'certified_to_court', 'conciliation_noshow_complainant', 'conciliation_noshow_respondent', 'arbitration_agreed'];
 
@@ -385,6 +396,8 @@ if (!function_exists('kp_allowed_transitions')) {
             'filed'                           => $review,
             'under_review'                    => $review,
             'additional_info_required'        => $review,
+            // Accepted only when the filing fee is verified (barangay/kp_payment.php).
+            'awaiting_payment'                => ['accepted'],
             'referred'                        => [],
             'accepted'                        => ['mediation_scheduled'],
             'not_eligible'                    => [],
@@ -464,7 +477,7 @@ if (!function_exists('kp_post_acceptance_statuses')) {
     {
         return array_values(array_diff(
             array_keys(kp_statuses()),
-            ['filed', 'under_review', 'additional_info_required', 'referred', 'not_eligible']
+            ['filed', 'under_review', 'additional_info_required', 'awaiting_payment', 'referred', 'not_eligible']
         ));
     }
 }

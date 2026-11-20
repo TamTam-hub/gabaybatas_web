@@ -10,6 +10,7 @@ if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'barangay') {
 
 require_once '../config/database.php';
 require_once '../config/kp.php';
+require_once '../config/payments.php';
 require_once __DIR__ . '/../includes/barangay_auth.php';
 require_once __DIR__ . '/../includes/pagination.php';
 gabaybatas_block_barangay_delete_requests();
@@ -115,6 +116,15 @@ if ($case) {
     $reviews = $r->get_result()->fetch_all(MYSQLI_ASSOC);
     $r->close();
 }
+
+// ── Filing fee ──
+$paymentSettings = gabaybatas_payment_settings($conn);
+$feeRequired     = $paymentSettings['amount'] > 0;
+$payments        = $case ? gabaybatas_case_payments($conn, (int)$case['id']) : [];
+$latestPayment   = $payments[0] ?? null;
+$pendingPayment  = ($latestPayment && $latestPayment['status'] === 'submitted') ? $latestPayment : null;
+// A walk-in complaint (entered by staff) has no app account to pay from.
+$isWalkIn        = $case && empty($case['user_id']);
 
 // ── Get hearings ──
 $hearings = [];
@@ -440,7 +450,7 @@ function kp_render_review_entry(array $entry): void
     } else {
         $decision = (string)$row['decision'];
         $title = kp_status_label($decision);
-        $icon = ['accepted' => 'uil-check-circle', 'additional_info_required' => 'uil-exclamation-circle', 'not_eligible' => 'uil-times-circle', 'referred' => 'uil-share'][$decision] ?? 'uil-clipboard-notes';
+        $icon = ['accepted' => 'uil-check-circle', 'awaiting_payment' => 'uil-receipt', 'additional_info_required' => 'uil-exclamation-circle', 'not_eligible' => 'uil-times-circle', 'referred' => 'uil-share'][$decision] ?? 'uil-clipboard-notes';
         $body = trim((string)($row['notes'] ?? ''));
     }
     echo '<li class="kp-rh-item ' . ($resident ? 'kp-rh-resident' : 'kp-rh-barangay') . '">';
@@ -542,6 +552,10 @@ $actionError = [
     'award_too_early'           => 'The award may only be made after the 5-day period to repudiate the agreement, and not before the last arbitration hearing.',
     'coverage_reason'           => 'Choose the legal ground for excluding the complaint (and explain it in the notes if you chose "Other").',
     'finality_period_open'      => 'Finality can only be confirmed after the 10-day period has ended.',
+    'payment_required'          => 'This complaint needs the filing fee first: choose "Covered: request filing fee".',
+    'payment_not_found'         => 'That payment was already checked or no longer exists.',
+    'payment_reason_required'   => 'Write why the payment is rejected, so the resident knows what to fix.',
+    'payment_or_required'       => 'Enter the Official Receipt number of the payment.',
     'comply_by_invalid'         => 'The "carried out by" date must be on or after the settlement date and within 6 months of it.',
     'execution_period_lapsed'   => 'More than 6 months have passed since the settlement; it can no longer be executed by the Lupon.',
     'execution_hearing_date'    => 'The hearing on the motion must be set no later than 5 days after the motion was filed.',
@@ -564,6 +578,7 @@ $successMessage = match (true) {
 // Where the case continues next, so staff are pointed to the right tab: [tab, button text].
 $kpNextStep = match (true) {
     in_array($kpStatus, ['filed', 'under_review'], true)                     => ['review', 'Review the complaint'],
+    $kpStatus === 'awaiting_payment'                                         => ['review', 'Go to Review: filing fee'],
     $kpStatus === 'accepted'                                                 => ['mediation', 'Go to Mediation: schedule the hearing'],
     in_array($kpStatus, ['mediation_scheduled', 'mediation_ongoing', 'mediation_noshow_complainant'], true) => ['mediation', 'Go to Mediation'],
     in_array($kpStatus, ['mediation_settled', 'conciliation_settled'], true) => ['settlement', 'Go to Settlement: record the terms'],
@@ -600,6 +615,9 @@ if ($case && empty($case['archived_at'])) {
     $kpNext = match (true) {
         in_array($kpStatus, ['filed', 'under_review'], true) => ['review', 'Review the complaint and decide whether to accept it for KP processing.'],
         $kpStatus === 'additional_info_required' => ['review', "Wait for the resident's reply, then review the complaint again."],
+        $kpStatus === 'awaiting_payment' => ['review', $pendingPayment
+            ? 'Check the filing fee payment the resident sent, then verify or reject it.'
+            : ($isWalkIn ? 'Record the filing fee paid at the Barangay Hall to accept the case.' : 'Wait for the resident to pay the filing fee in the app.')],
         $kpStatus === 'accepted' => ['mediation', 'Schedule the first mediation hearing.'],
         in_array($kpStatus, ['mediation_scheduled', 'mediation_ongoing'], true) => $stageHearingNext('mediation', 'mediation'),
         in_array($kpStatus, ['mediation_noshow_complainant', 'conciliation_noshow_complainant', 'conciliation_noshow_respondent'], true) => (function () use ($kpStatus, $pendingOf, $whenText) {
@@ -954,6 +972,10 @@ $kpTabNames = ['review' => 'Review', 'mediation' => 'Mediation', 'pangkat' => 'P
                             <?php elseif ($kpStatus === 'additional_info_required'): ?>
                                 <p>Additional information was requested. Once received, go to the <strong>Review</strong> tab to update the decision.</p>
 
+                            <?php elseif ($kpStatus === 'awaiting_payment'): ?>
+                                <p>The complaint is covered. It is accepted for KP processing once the filing fee of <strong><?= gabaybatas_peso($paymentSettings['amount']) ?></strong> is paid.</p>
+                                <p>Check and verify the payment in the <strong>Review</strong> tab.</p>
+
                             <?php elseif ($kpStatus === 'accepted'): ?>
                                 <p>This complaint has been accepted for KP processing. Next steps:</p>
                                 <ol>
@@ -1086,7 +1108,11 @@ $kpTabNames = ['review' => 'Review', 'mediation' => 'Mediation', 'pangkat' => 'P
                                 <select name="decision" id="reviewDecision" required>
                                     <option value="">— Select Decision —</option>
                                     <option value="under_review">Mark as Under Review</option>
+                                    <?php if ($feeRequired): ?>
+                                    <option value="awaiting_payment">Covered: request filing fee (<?= gabaybatas_peso($paymentSettings['amount']) ?>)</option>
+                                    <?php else: ?>
                                     <option value="accepted">Accept for KP Processing</option>
+                                    <?php endif; ?>
                                     <option value="additional_info_required">Require Additional Information</option>
                                     <option value="not_eligible">Not Eligible for KP Processing</option>
                                 </select>
@@ -1133,6 +1159,62 @@ $kpTabNames = ['review' => 'Review', 'mediation' => 'Mediation', 'pangkat' => 'P
                             </div>
                         </form>
 
+                        <?php elseif ($kpStatus === 'awaiting_payment'): ?>
+                        <h4 class="kp-sub-title" style="border-top:0;padding-top:0;margin-top:0;">Filing Fee: <?= gabaybatas_peso($paymentSettings['amount']) ?></h4>
+                        <?php if ($pendingPayment): ?>
+                        <p class="kp-section-desc">The resident sent this payment on <strong><?= date('M d, Y h:i A', strtotime($pendingPayment['submitted_at'])) ?></strong>. Open the GCash account and check that it arrived before verifying it.</p>
+                        <div class="kp-pay-sent">
+                            <?php if (!empty($pendingPayment['screenshot_file'])): ?>
+                            <a href="payment_file.php?id=<?= (int)$pendingPayment['id'] ?>" target="_blank" rel="noopener" class="kp-pay-shot" title="Open the full screenshot">
+                                <img src="payment_file.php?id=<?= (int)$pendingPayment['id'] ?>" alt="Payment screenshot">
+                            </a>
+                            <?php endif; ?>
+                            <div class="kp-pay-facts">
+                                <div class="kp-info-row"><span class="kp-info-label">Amount</span><span class="kp-info-value"><?= gabaybatas_peso((float)$pendingPayment['amount']) ?> through GCash</span></div>
+                                <div class="kp-info-row"><span class="kp-info-label">Reference No.</span><span class="kp-info-value"><?= (string)$pendingPayment['reference_number'] !== '' ? htmlspecialchars($pendingPayment['reference_number']) : '<span class="kp-info-sm">Not given</span>' ?></span></div>
+                                <div class="kp-info-row"><span class="kp-info-label">Paid to</span><span class="kp-info-value"><?= htmlspecialchars($paymentSettings['account_name']) ?> <span class="kp-info-sm"><?= htmlspecialchars($paymentSettings['number']) ?></span></span></div>
+                            </div>
+                        </div>
+                        <div class="kp-ex-choices">
+                            <form method="POST" action="kp_payment.php" class="kp-ex-choice">
+                                <input type="hidden" name="case_id" value="<?= (int)$case['id'] ?>">
+                                <input type="hidden" name="payment_id" value="<?= (int)$pendingPayment['id'] ?>">
+                                <input type="hidden" name="action" value="verify">
+                                <strong>Payment received</strong>
+                                <small>The case is accepted for KP processing.</small>
+                                <input type="text" name="or_number" maxlength="50" placeholder="Official Receipt No. (optional)">
+                                <button type="submit" class="kp-btn kp-btn-primary kp-btn-sm"><i class="uil uil-check-circle"></i> Verify Payment</button>
+                            </form>
+                            <form method="POST" action="kp_payment.php" class="kp-ex-choice">
+                                <input type="hidden" name="case_id" value="<?= (int)$case['id'] ?>">
+                                <input type="hidden" name="payment_id" value="<?= (int)$pendingPayment['id'] ?>">
+                                <input type="hidden" name="action" value="reject">
+                                <strong>Not received or unclear</strong>
+                                <small>The resident sees the reason and is asked to pay again.</small>
+                                <textarea name="reject_reason" rows="2" required placeholder="e.g. The amount did not arrive in the GCash account."></textarea>
+                                <button type="submit" class="kp-btn kp-btn-outline kp-btn-sm"><i class="uil uil-times-circle"></i> Reject Payment</button>
+                            </form>
+                        </div>
+                        <?php elseif ($isWalkIn): ?>
+                        <p class="kp-section-desc">This complaint was entered at the Barangay Hall, so the complainant pays the filing fee there. Record it with the Official Receipt number to accept the case.</p>
+                        <form method="POST" action="kp_payment.php" class="kp-review-form">
+                            <input type="hidden" name="case_id" value="<?= (int)$case['id'] ?>">
+                            <input type="hidden" name="action" value="record_hall">
+                            <div class="kp-field">
+                                <label>Official Receipt No. <span>*</span></label>
+                                <input type="text" name="or_number" maxlength="50" required>
+                            </div>
+                            <div class="kp-form-actions">
+                                <button type="submit" class="kp-btn kp-btn-primary"><i class="uil uil-save"></i> Record Payment</button>
+                            </div>
+                        </form>
+                        <?php else: ?>
+                        <div class="kp-info-box">
+                            <i class="uil uil-hourglass"></i>
+                            <div><strong>Waiting for the resident's payment</strong><p>The resident was asked to pay the filing fee through GCash in the app. The payment will appear here to verify.<?php if ($latestPayment && $latestPayment['status'] === 'rejected'): ?> The last payment was rejected: <?= htmlspecialchars((string)$latestPayment['reject_reason']) ?><?php endif; ?></p></div>
+                        </div>
+                        <?php endif; ?>
+
                         <?php else: ?>
                         <div class="kp-info-box">
                             <i class="uil uil-check-circle"></i>
@@ -1140,6 +1222,22 @@ $kpTabNames = ['review' => 'Review', 'mediation' => 'Mediation', 'pangkat' => 'P
                                 <strong>Review Complete</strong>
                                 <p>This case has already been reviewed. Current status: <strong><?= htmlspecialchars(kp_status_label($kpStatus)) ?></strong></p>
                             </div>
+                        </div>
+                        <?php endif; ?>
+
+                        <?php if ($payments): ?>
+                        <h4 class="kp-sub-title">Filing Fee Payments</h4>
+                        <div class="kp-pay-list">
+                            <?php foreach ($payments as $pay): ?>
+                            <div class="kp-pay-item">
+                                <span class="kp-pay-badge kp-pay-<?= htmlspecialchars($pay['status']) ?>"><?= htmlspecialchars(gabaybatas_payment_status_label((string)$pay['status'])) ?></span>
+                                <span><?= gabaybatas_peso((float)$pay['amount']) ?> · <?= $pay['method'] === 'barangay_hall' ? 'Barangay Hall' : 'GCash' ?> · <?= date('M d, Y', strtotime($pay['submitted_at'])) ?></span>
+                                <?php if ((string)$pay['reference_number'] !== ''): ?><span class="kp-info-sm">Ref. <?= htmlspecialchars($pay['reference_number']) ?></span><?php endif; ?>
+                                <?php if ((string)$pay['or_number'] !== ''): ?><span class="kp-info-sm">O.R. <?= htmlspecialchars($pay['or_number']) ?></span><?php endif; ?>
+                                <?php if (!empty($pay['screenshot_file'])): ?><a href="payment_file.php?id=<?= (int)$pay['id'] ?>" target="_blank" rel="noopener" class="kp-info-sm">Screenshot</a><?php endif; ?>
+                                <?php if ($pay['status'] === 'rejected' && (string)$pay['reject_reason'] !== ''): ?><span class="kp-info-sm">Reason: <?= htmlspecialchars($pay['reject_reason']) ?></span><?php endif; ?>
+                            </div>
+                            <?php endforeach; ?>
                         </div>
                         <?php endif; ?>
 
@@ -2265,7 +2363,7 @@ if (reviewDecision && missingField) {
         missingField.style.display = reviewDecision.value === 'additional_info_required' ? 'block' : 'none';
         const natureField = document.getElementById('natureField');
         if (natureField) {
-            natureField.style.display = reviewDecision.value === 'accepted' ? 'block' : 'none';
+            natureField.style.display = ['accepted', 'awaiting_payment'].includes(reviewDecision.value) ? 'block' : 'none';
         }
         const coverageFields = document.getElementById('coverageFields');
         const coverageReason = document.getElementById('coverageReason');
@@ -2475,6 +2573,17 @@ document.querySelectorAll('form').forEach(form => {
 .kp-field .kp-check-label input { width: auto; margin: 0; }
 .kp-field-hint { display: block; font-size: 11.5px; color: #64748b; }
 .kp-field[hidden] { display: none; }
+.kp-pay-sent { display: flex; gap: 16px; align-items: flex-start; margin: 4px 0 14px; flex-wrap: wrap; }
+.kp-pay-shot { display: block; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden; background: #f8fafc; }
+.kp-pay-shot img { display: block; width: 170px; max-height: 300px; object-fit: contain; }
+.kp-pay-facts { flex: 1; min-width: 220px; }
+.kp-ex-choice input[type="text"] { width: 100%; padding: 8px 10px; font-size: 13px; border: 1px solid #e2e8f0; border-radius: 8px; box-sizing: border-box; }
+.kp-pay-list { display: flex; flex-direction: column; gap: 8px; }
+.kp-pay-item { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: 13px; padding: 9px 12px; border: 1px solid #e2e8f0; border-radius: 9px; background: #fafbff; }
+.kp-pay-badge { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; padding: 3px 8px; border-radius: 999px; }
+.kp-pay-submitted { background: #e0f2fe; color: #0369a1; }
+.kp-pay-verified { background: #dcfce7; color: #15803d; }
+.kp-pay-rejected { background: #fee2e2; color: #b91c1c; }
 
 .kp-form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 

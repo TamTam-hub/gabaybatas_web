@@ -23,7 +23,7 @@ if (!function_exists('gabaybatas_flex_groups')) {
                 'label'    => 'Under Review',
                 'sub'      => 'filed, being reviewed',
                 'color'    => '#f59e0b',
-                'statuses' => ['filed', 'under_review', 'additional_info_required'],
+                'statuses' => ['filed', 'under_review', 'additional_info_required', 'awaiting_payment'],
             ],
             'active' => [
                 'label'    => 'In KP Process',
