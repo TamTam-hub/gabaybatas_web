@@ -3,7 +3,8 @@
  * KP Filing Fee Payment Handler
  * Staff verify or reject the GCash payment a resident sent from the app. A verified
  * payment accepts the case for KP processing. For a walk-in complaint (no app
- * account), staff record the fee paid at the Barangay Hall instead.
+ * account), staff record the fee paid at the Barangay Hall instead. Only verified
+ * payments count as money received.
  */
 session_start();
 
@@ -26,7 +27,6 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 $caseId    = (int)($_POST['case_id'] ?? 0);
 $action    = trim($_POST['action'] ?? '');
 $paymentId = (int)($_POST['payment_id'] ?? 0);
-$orNumber  = trim($_POST['or_number'] ?? '');
 $reason    = trim($_POST['reject_reason'] ?? '');
 $userId    = (int)($_SESSION['user_id'] ?? 0);
 
@@ -90,14 +90,12 @@ switch ($action) {
             break;
         }
 
-        $orValue = $orNumber !== '' ? $orNumber : null;
-        $upd = $conn->prepare("UPDATE kp_payments SET status = 'verified', or_number = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ? LIMIT 1");
-        $upd->bind_param('sisi', $orValue, $userId, $now, $paymentId);
+        $upd = $conn->prepare("UPDATE kp_payments SET status = 'verified', reviewed_by = ?, reviewed_at = ? WHERE id = ? LIMIT 1");
+        $upd->bind_param('isi', $userId, $now, $paymentId);
         $upd->execute();
         $upd->close();
         $acceptCase(gabaybatas_peso((float)$payment['amount']) . ' paid through GCash'
-            . ((string)$payment['reference_number'] !== '' ? "\nReference No.: {$payment['reference_number']}" : '')
-            . ($orNumber !== '' ? "\nOfficial Receipt No.: {$orNumber}" : ''));
+            . ((string)$payment['reference_number'] !== '' ? "\nReference No.: {$payment['reference_number']}" : ''));
         break;
 
     // ── Walk-in complaint: the fee was paid at the Barangay Hall ──
@@ -105,18 +103,15 @@ switch ($action) {
         if (!empty($case['user_id'])) {
             $fail('invalid_stage');
         }
-        if ($orNumber === '') {
-            $fail('payment_or_required');
-        }
         $amount = gabaybatas_payment_settings($conn)['amount'];
         $ins = $conn->prepare(
-            "INSERT INTO kp_payments (case_id, user_id, amount, method, status, or_number, submitted_at, reviewed_by, reviewed_at)
-             VALUES (?, NULL, ?, 'barangay_hall', 'verified', ?, ?, ?, ?)"
+            "INSERT INTO kp_payments (case_id, user_id, amount, method, status, submitted_at, reviewed_by, reviewed_at)
+             VALUES (?, NULL, ?, 'barangay_hall', 'verified', ?, ?, ?)"
         );
-        $ins->bind_param('idssis', $caseId, $amount, $orNumber, $now, $userId, $now);
+        $ins->bind_param('idsis', $caseId, $amount, $now, $userId, $now);
         $ins->execute();
         $ins->close();
-        $acceptCase(gabaybatas_peso($amount) . " paid at the Barangay Hall\nOfficial Receipt No.: {$orNumber}");
+        $acceptCase(gabaybatas_peso($amount) . ' paid at the Barangay Hall');
         break;
 
     default:

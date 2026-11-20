@@ -555,7 +555,6 @@ $actionError = [
     'payment_required'          => 'This complaint needs the filing fee first: choose "Covered: request filing fee".',
     'payment_not_found'         => 'That payment was already checked or no longer exists.',
     'payment_reason_required'   => 'Write why the payment is rejected, so the resident knows what to fix.',
-    'payment_or_required'       => 'Enter the Official Receipt number of the payment.',
     'comply_by_invalid'         => 'The "carried out by" date must be on or after the settlement date and within 6 months of it.',
     'execution_period_lapsed'   => 'More than 6 months have passed since the settlement; it can no longer be executed by the Lupon.',
     'execution_hearing_date'    => 'The hearing on the motion must be set no later than 5 days after the motion was filed.',
@@ -1182,7 +1181,6 @@ $kpTabNames = ['review' => 'Review', 'mediation' => 'Mediation', 'pangkat' => 'P
                                 <input type="hidden" name="action" value="verify">
                                 <strong>Payment received</strong>
                                 <small>The case is accepted for KP processing.</small>
-                                <input type="text" name="or_number" maxlength="50" placeholder="Official Receipt No. (optional)">
                                 <button type="submit" class="kp-btn kp-btn-primary kp-btn-sm"><i class="uil uil-check-circle"></i> Verify Payment</button>
                             </form>
                             <form method="POST" action="kp_payment.php" class="kp-ex-choice">
@@ -1196,14 +1194,10 @@ $kpTabNames = ['review' => 'Review', 'mediation' => 'Mediation', 'pangkat' => 'P
                             </form>
                         </div>
                         <?php elseif ($isWalkIn): ?>
-                        <p class="kp-section-desc">This complaint was entered at the Barangay Hall, so the complainant pays the filing fee there. Record it with the Official Receipt number to accept the case.</p>
+                        <p class="kp-section-desc">This complaint was entered at the Barangay Hall, so the complainant pays the filing fee there. Record it once it is paid to accept the case.</p>
                         <form method="POST" action="kp_payment.php" class="kp-review-form">
                             <input type="hidden" name="case_id" value="<?= (int)$case['id'] ?>">
                             <input type="hidden" name="action" value="record_hall">
-                            <div class="kp-field">
-                                <label>Official Receipt No. <span>*</span></label>
-                                <input type="text" name="or_number" maxlength="50" required>
-                            </div>
                             <div class="kp-form-actions">
                                 <button type="submit" class="kp-btn kp-btn-primary"><i class="uil uil-save"></i> Record Payment</button>
                             </div>
@@ -2918,6 +2912,15 @@ document.querySelectorAll('form').forEach(form => {
 .gb-ui .kp-btn-primary:hover, .gb-ui .kp-next-action:hover { background: linear-gradient(135deg, #24508f, #0e2242); filter: brightness(1.08); }
 .gb-ui .kp-btn-outline { color: #1a3a6b; border: 1.5px solid #c9d6ea; } .gb-ui .kp-btn-outline:hover { background: #f6f9ff; border-color: #1a3a6b; }
 .gb-ui .kp-select-sm { font-size: 13px; padding: 7px 10px; border-radius: 9px; border: 1.5px solid #d6deea; }
+/* Drop-downs: one look across the case page (chevron, hover, chosen state). */
+.gb-ui .kp-field select, .gb-ui .kp-select-sm { appearance: none; -webkit-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2324508f' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; background-size: 15px; padding-right: 38px; cursor: pointer; color: #1f2937; font-weight: 500; transition: border-color .15s, box-shadow .15s, background-color .15s; }
+.gb-ui .kp-select-sm { padding-right: 32px; background-position: right 9px center; background-size: 13px; }
+.gb-ui .kp-field select:hover, .gb-ui .kp-select-sm:hover { border-color: #9fb3d1; background-color: #f8fbff; }
+.gb-ui .kp-field select:has(option[value=""]:checked) { color: #94a3b8; font-weight: 400; }
+.gb-ui .kp-field select:not(:has(option[value=""]:checked)) { border-color: #b9cbe6; background-color: #f5f8fe; }
+.gb-ui .kp-field select:focus, .gb-ui .kp-select-sm:focus { border-color: #24508f; box-shadow: 0 0 0 4px rgba(36,80,143,.12); background-color: #fff; }
+.gb-ui .kp-field select option { color: #1f2937; font-weight: 400; }
+.gb-ui .kp-field select:disabled { cursor: not-allowed; opacity: .6; }
 
 /* Info boxes, lists, documents, timeline */
 .gb-ui .kp-info-box { border-radius: 12px; font-size: 13.5px; }

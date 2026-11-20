@@ -66,6 +66,6 @@ kp_log_event($conn, $caseId, 'intake', 'awaiting_payment', 'payment_submitted',
     null);
 
 api_success([
-    'message' => 'Payment sent. The barangay will check it and accept your complaint once it is verified.',
+    'message' => 'Payment sent for verification.',
     'data' => ['status' => 'submitted'],
 ]);

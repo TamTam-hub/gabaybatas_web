@@ -24,6 +24,9 @@
         <a href="case_process.php" <?= ($page === 'case_process.php') ? 'class="active"' : '' ?>>
             <i class="uil uil-balance-scale"></i> Case Process
         </a>
+        <a href="payments.php" <?= ($page === 'payments.php') ? 'class="active"' : '' ?>>
+            <i class="uil uil-money-bill"></i> Payments
+        </a>
         <a href="kp_reports.php" <?= ($page === 'kp_reports.php') ? 'class="active"' : '' ?>>
             <i class="uil uil-file-graph"></i> Monthly Report
         </a>
