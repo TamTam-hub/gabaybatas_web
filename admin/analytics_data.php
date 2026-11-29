@@ -18,5 +18,5 @@ $months = (int)($_GET['months'] ?? 6) === 12 ? 12 : 6;
 echo json_encode([
     'success' => true,
     'generated_at' => date('c'),
-    'data' => gabaybatas_analytics_metrics($conn, $months),
+    'data' => gabaybatas_analytics_metrics($conn, $months, gabaybatas_analytics_type_month($_GET['type_month'] ?? null)),
 ]);

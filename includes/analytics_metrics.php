@@ -25,11 +25,38 @@ if (!function_exists('gabaybatas_analytics_outcomes')) {
     }
 }
 
+if (!function_exists('gabaybatas_analytics_type_months')) {
+    /**
+     * Choices for the Case Types month filter: the last 12 months, newest first, then "All time".
+     * @return array<string, string> key ('Y-m' or 'all') => label
+     */
+    function gabaybatas_analytics_type_months(): array
+    {
+        $options = [];
+        for ($i = 0; $i < 12; $i++) {
+            $m = new DateTimeImmutable("first day of -{$i} month");
+            $options[$m->format('Y-m')] = $m->format('F Y');
+        }
+        $options['all'] = 'All time';
+        return $options;
+    }
+}
+
+if (!function_exists('gabaybatas_analytics_type_month')) {
+    /** The requested Case Types month if it is one of the choices; otherwise the current month. */
+    function gabaybatas_analytics_type_month(?string $requested): string
+    {
+        $requested = (string)$requested;
+        return array_key_exists($requested, gabaybatas_analytics_type_months()) ? $requested : date('Y-m');
+    }
+}
+
 if (!function_exists('gabaybatas_analytics_metrics')) {
     /**
-     * @param int $months length of the monthly trend (6 or 12)
+     * @param int    $months    length of the monthly trend (6 or 12)
+     * @param string $typeMonth Case Types filter: 'Y-m' (cases filed that month) or 'all'
      */
-    function gabaybatas_analytics_metrics(mysqli $conn, int $months = 6): array
+    function gabaybatas_analytics_metrics(mysqli $conn, int $months = 6, string $typeMonth = 'all'): array
     {
         $groups = gabaybatas_flex_groups();
         $statuses = kp_statuses();
@@ -73,10 +100,13 @@ if (!function_exists('gabaybatas_analytics_metrics')) {
             $group = $groupOf($st);
             $counts[$group]++;
 
-            $type = trim((string)$c['case_type']) ?: 'Unspecified';
-            $types[$type] = ($types[$type] ?? 0) + 1;
-
             $month = substr((string)$c['date_submitted'], 0, 7);
+
+            if ($typeMonth === 'all' || $month === $typeMonth) {
+                $type = trim((string)$c['case_type']) ?: 'Unspecified';
+                $types[$type] = ($types[$type] ?? 0) + 1;
+            }
+
             if (isset($trend[$group][$month])) {
                 $trend[$group][$month]++;
             }
@@ -154,6 +184,10 @@ if (!function_exists('gabaybatas_analytics_metrics')) {
                 ], $groups, array_keys($groups)),
             ],
             'types' => [
+                'month'  => $typeMonth,
+                'sub'    => $typeMonth === 'all'
+                    ? 'Share of all active cases'
+                    : 'Cases filed in ' . (gabaybatas_analytics_type_months()[$typeMonth] ?? $typeMonth),
                 'labels' => array_keys($types),
                 'values' => array_values($types),
                 'colors' => array_map('gabaybatas_case_type_color', array_map('strval', array_keys($types))),

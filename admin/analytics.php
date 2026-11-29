@@ -13,7 +13,8 @@ gabaybatas_archive_ensure_schema($conn);
 
 // All numbers come from includes/analytics_metrics.php (shared with the live refresh).
 $months = (int)($_GET['months'] ?? 6) === 12 ? 12 : 6;
-$m = gabaybatas_analytics_metrics($conn, $months);
+$typeMonth = gabaybatas_analytics_type_month($_GET['type_month'] ?? null);
+$m = gabaybatas_analytics_metrics($conn, $months, $typeMonth);
 $kpi = $m['kpi'];
 $usage = $m['usage'];
 $filedChange = $kpi['filedThisMonth'] - $kpi['filedLastMonth'];
@@ -92,8 +93,8 @@ $outcomeTotal = array_sum(array_column($m['outcomes'], 'value'));
                         <div class="an-card-sub">By current status group, last <?= $months ?> months</div>
                     </div>
                     <div class="an-switch" role="group" aria-label="Range">
-                        <a href="?months=6" class="<?= $months === 6 ? 'active' : '' ?>">6 months</a>
-                        <a href="?months=12" class="<?= $months === 12 ? 'active' : '' ?>">12 months</a>
+                        <a href="?months=6&amp;type_month=<?= $typeMonth ?>" class="<?= $months === 6 ? 'active' : '' ?>" data-range="6">6 months</a>
+                        <a href="?months=12&amp;type_month=<?= $typeMonth ?>" class="<?= $months === 12 ? 'active' : '' ?>" data-range="12">12 months</a>
                     </div>
                 </div>
                 <div class="an-legend">
@@ -108,15 +109,20 @@ $outcomeTotal = array_sum(array_column($m['outcomes'], 'value'));
                 <div class="an-card-head">
                     <div>
                         <div class="an-card-title">Case Types</div>
-                        <div class="an-card-sub">Share of all active cases</div>
+                        <div class="an-card-sub" id="typeSub"><?= htmlspecialchars($m['types']['sub']) ?></div>
                     </div>
+                    <select class="an-select" id="typeMonth" aria-label="Month for Case Types">
+                        <?php foreach (gabaybatas_analytics_type_months() as $key => $label): ?>
+                        <option value="<?= $key ?>" <?= $key === $typeMonth ? 'selected' : '' ?>><?= $label ?></option>
+                        <?php endforeach; ?>
+                    </select>
                 </div>
                 <div class="an-donut"><canvas id="typeChart"></canvas></div>
                 <div class="an-type-list" id="typeList">
                     <?php foreach ($m['types']['labels'] as $i => $label): ?>
                     <div><i style="background:<?= $m['types']['colors'][$i] ?>"></i><span><?= htmlspecialchars($label) ?></span><strong><?= $m['types']['values'][$i] ?></strong></div>
                     <?php endforeach; ?>
-                    <?php if (!$m['types']['labels']): ?><p class="an-empty">No cases yet.</p><?php endif; ?>
+                    <?php if (!$m['types']['labels']): ?><p class="an-empty"><?= $typeMonth === 'all' ? 'No cases yet.' : 'No cases filed this month.' ?></p><?php endif; ?>
                 </div>
             </section>
         </div>
@@ -245,8 +251,10 @@ $outcomeTotal = array_sum(array_column($m['outcomes'], 'value'));
         stageChart.data.datasets[0].data = d.pipeline.values;
         stageChart.update('none');
 
+        setHtml('#typeSub', esc(d.types.sub));
         setHtml('#typeList', d.types.labels.length ? d.types.labels.map((l, i) =>
-            '<div><i style="background:' + d.types.colors[i] + '"></i><span>' + esc(l) + '</span><strong>' + d.types.values[i] + '</strong></div>').join('') : '<p class="an-empty">No cases yet.</p>');
+            '<div><i style="background:' + d.types.colors[i] + '"></i><span>' + esc(l) + '</span><strong>' + d.types.values[i] + '</strong></div>').join('')
+            : '<p class="an-empty">' + (d.types.month === 'all' ? 'No cases yet.' : 'No cases filed this month.') + '</p>');
         const total = d.outcomes.reduce((a, o) => a + o.value, 0);
         setHtml('[data-kpi="outcomeTotal"]', total);
         d.outcomes.forEach(o => {
@@ -256,9 +264,18 @@ $outcomeTotal = array_sum(array_column($m['outcomes'], 'value'));
             row.querySelector('.an-track div').style.width = (total > 0 ? Math.round(o.value / total * 100) : 0) + '%';
         });
     }
+    // Case Types month: updates the chart in place and keeps the choice in the address and the range links.
+    const typeSelect = document.getElementById('typeMonth');
+    typeSelect.addEventListener('change', () => {
+        const month = typeSelect.value;
+        history.replaceState(null, '', '?months=' + data.months + '&type_month=' + month);
+        document.querySelectorAll('[data-range]').forEach(a => { a.href = '?months=' + a.dataset.range + '&type_month=' + month; });
+        refresh();
+    });
+
     async function refresh() {
         try {
-            const res = await fetch('analytics_data.php?months=' + data.months + '&t=' + Date.now(), {headers: {'Accept': 'application/json'}});
+            const res = await fetch('analytics_data.php?months=' + data.months + '&type_month=' + encodeURIComponent(typeSelect.value) + '&t=' + Date.now(), {headers: {'Accept': 'application/json'}});
             if (!res.ok) return;
             const payload = await res.json();
             if (!payload.success) return;
@@ -297,6 +314,9 @@ $outcomeTotal = array_sum(array_column($m['outcomes'], 'value'));
 .an-switch{display:inline-flex;background:#f1f5f9;border-radius:9px;padding:3px;}
 .an-switch a{padding:6px 11px;border-radius:7px;font-size:12px;font-weight:600;color:#64748b;text-decoration:none;}
 .an-switch a.active{background:#fff;color:#1d4ed8;box-shadow:0 1px 3px rgba(15,23,42,.12);}
+.an-select{appearance:none;-webkit-appearance:none;flex-shrink:0;background:#f1f5f9 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2364748b' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 10px center;border:1px solid transparent;border-radius:9px;padding:7px 28px 7px 11px;font:600 12px 'Source Sans 3',sans-serif;color:#1d4ed8;cursor:pointer;transition:border-color .15s,background-color .15s;}
+.an-select:hover{border-color:#cbd5e1;}
+.an-select:focus{outline:none;border-color:#93c5fd;box-shadow:0 0 0 3px #3b82f622;}
 .an-legend{display:flex;flex-wrap:wrap;gap:14px;margin-bottom:10px;font-size:12px;color:#475569;}
 .an-legend span{display:inline-flex;align-items:center;gap:6px;}
 .an-legend i,.an-type-list i,.an-outcome-row i{display:inline-block;width:9px;height:9px;border-radius:50%;flex-shrink:0;}
