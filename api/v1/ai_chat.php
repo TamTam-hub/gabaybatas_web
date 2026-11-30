@@ -102,12 +102,28 @@ $callGemini = static function (string $model) use ($apiKey, $requestBody): array
     return [$raw, $error, $status];
 };
 
-// The free tier gives each model its own daily allowance, so when the main model is out
-// of replies or overloaded, the fallback model answers instead.
-$fallbackModel = trim((string)($config['fallback_model'] ?? 'gemini-3.8-flash'));
-$models = array_values(array_unique(array_filter([$model, $fallbackModel])));
+// The free tier gives each model its own daily allowance, so when a model is out of
+// replies or overloaded, the next model in the list answers instead. The list comes from
+// 'models' in config/gemini.local.php (best first); older configs use 'model' + 'fallback_model'.
+$configured = is_array($config['models'] ?? null)
+    ? $config['models']
+    : [$model, (string)($config['fallback_model'] ?? 'gemini-3.8-flash')];
+$models = array_values(array_unique(array_filter(array_map(
+    static fn($m): string => trim((string)$m),
+    $configured
+))));
+if (!$models) {
+    api_error('AI service is not configured.', 503);
+}
+$startedAt = microtime(true);
+[$rawResponse, $curlError, $httpStatus] = [false, 'no model was tried', 0];
 $allDailyLimited = true;
 foreach ($models as $tryModel) {
+    // Stay inside the app's 120-second wait: no new model is started after 55 seconds.
+    if (microtime(true) - $startedAt > 55) {
+        $allDailyLimited = false;
+        break;
+    }
     // Gemini sometimes answers "busy" (429/503) for a moment; try once more before moving on.
     [$rawResponse, $curlError, $httpStatus] = $callGemini($tryModel);
     $isDailyLimit = $httpStatus === 429 && stripos((string)$rawResponse, 'per day') !== false;
