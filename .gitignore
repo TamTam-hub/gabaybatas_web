@@ -8,6 +8,7 @@
 /storage/kp_uploads/
 /storage/residency_documents/
 /storage/payments/
+/storage/ai_model_status.json
 
 # Reference files with real names / copyrighted handbooks (kept locally)
 /*WITH NAME*.docx

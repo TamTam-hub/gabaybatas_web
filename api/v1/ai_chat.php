@@ -77,8 +77,8 @@ $requestBody = [
     ],
 ];
 
-@set_time_limit(120);
-$callGemini = static function (string $model) use ($apiKey, $requestBody): array {
+@set_time_limit(90);
+$callGemini = static function (string $model, int $timeout) use ($apiKey, $requestBody): array {
     $ch = curl_init(
         'https://generativelanguage.googleapis.com/v1beta/models/'
         . rawurlencode($model)
@@ -90,8 +90,8 @@ $callGemini = static function (string $model) use ($apiKey, $requestBody): array
     curl_setopt_array($ch, [
         CURLOPT_POST => true,
         CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_CONNECTTIMEOUT => 10,
-        CURLOPT_TIMEOUT => 50,
+        CURLOPT_CONNECTTIMEOUT => 8,
+        CURLOPT_TIMEOUT => $timeout,
         CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'x-goog-api-key: ' . $apiKey],
         CURLOPT_POSTFIELDS => json_encode($requestBody, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
     ]);
@@ -115,34 +115,70 @@ $models = array_values(array_unique(array_filter(array_map(
 if (!$models) {
     api_error('AI service is not configured.', 503);
 }
+// The web host stops waiting after about a minute (HTTP 504), so the whole search for an
+// answer must end within 45 seconds: each model gets at most 20 seconds, and a busy model is
+// skipped at once for the next one instead of being retried.
+$budget = 45;
+$perModel = 20;
+
+// Models that just failed are skipped for a while, so only the first question pays the wait:
+// busy or too slow for 5 minutes, out of daily replies until Google resets the free tier
+// (midnight Pacific time). Kept in a small file; if it cannot be read, every model is tried.
+$statusFile = __DIR__ . '/../../storage/ai_model_status.json';
+$skipUntil = is_file($statusFile) ? (array)json_decode((string)@file_get_contents($statusFile), true) : [];
+$now = time();
+$skipUntil = array_filter($skipUntil, static fn($until): bool => (int)$until > $now);
+$available = array_values(array_filter($models, static fn(string $m): bool => !isset($skipUntil[$m])));
+// If every model is marked, try them all anyway rather than refusing.
+$tryList = $available ?: $models;
+$markSkip = static function (string $model, bool $daily) use (&$skipUntil): void {
+    $skipUntil[$model] = $daily
+        ? (new DateTimeImmutable('tomorrow', new DateTimeZone('America/Los_Angeles')))->getTimestamp()
+        : time() + 300;
+};
+
 $startedAt = microtime(true);
 [$rawResponse, $curlError, $httpStatus] = [false, 'no model was tried', 0];
+// A model skipped as busy (not out of replies) may answer again soon, so the "today's limit"
+// message is only right when every skipped model is out of daily replies.
 $allDailyLimited = true;
-foreach ($models as $tryModel) {
-    // Stay inside the app's 120-second wait: no new model is started after 55 seconds.
-    if (microtime(true) - $startedAt > 55) {
+foreach (array_diff($models, $tryList) as $skipped) {
+    if ((int)$skipUntil[$skipped] <= $now + 300) {
+        $allDailyLimited = false;
+    }
+}
+foreach ($tryList as $tryModel) {
+    $remaining = (int)floor($budget - (microtime(true) - $startedAt));
+    if ($remaining < 6) {
         $allDailyLimited = false;
         break;
     }
-    // Gemini sometimes answers "busy" (429/503) for a moment; try once more before moving on.
-    [$rawResponse, $curlError, $httpStatus] = $callGemini($tryModel);
+    [$rawResponse, $curlError, $httpStatus] = $callGemini($tryModel, min($perModel, $remaining));
     $isDailyLimit = $httpStatus === 429 && stripos((string)$rawResponse, 'per day') !== false;
-    if ($curlError === '' && in_array($httpStatus, [429, 500, 503], true) && !$isDailyLimit) {
+    // With only one model configured, a momentary "busy" gets one more try.
+    if (count($tryList) === 1 && $curlError === '' && in_array($httpStatus, [429, 500, 503], true)
+        && !$isDailyLimit && $budget - (microtime(true) - $startedAt) > 15) {
         sleep(2);
-        [$rawResponse, $curlError, $httpStatus] = $callGemini($tryModel);
+        [$rawResponse, $curlError, $httpStatus] = $callGemini($tryModel, $perModel);
         $isDailyLimit = $httpStatus === 429 && stripos((string)$rawResponse, 'per day') !== false;
     }
     if ($rawResponse === false || $curlError !== '') {
         error_log('GabayBatas AI: Gemini ' . $tryModel . ' connection error: ' . $curlError);
         $allDailyLimited = false;
+        $markSkip($tryModel, false);
         continue;
     }
     if ($httpStatus >= 200 && $httpStatus < 300) {
         $model = $tryModel;
+        unset($skipUntil[$tryModel]);
         break;
     }
     $allDailyLimited = $allDailyLimited && $isDailyLimit;
+    $markSkip($tryModel, $isDailyLimit);
     error_log('GabayBatas AI: Gemini ' . $tryModel . ' HTTP ' . $httpStatus);
+}
+if (is_dir(dirname($statusFile))) {
+    @file_put_contents($statusFile, json_encode($skipUntil), LOCK_EX);
 }
 
 if ($rawResponse === false || $curlError !== '') {
