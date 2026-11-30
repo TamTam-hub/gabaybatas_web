@@ -56,6 +56,18 @@ Disputes between people who live in the same city or municipality — debts, noi
 - Online threats, scams or defamation: PNP Anti-Cybercrime Group or NBI Cybercrime Division.
 - Disputes with a company, the government, or a public officer about official work: the proper agency or the court (these are not covered by the barangay).
 
+## Contact details (Catbalogan City)
+- Barangay Muñoz Barangay Hall and VAW Desk: 5th St, Catbalogan City Proper. Contact: 0909 708 7624
+- Catbalogan City Police Station, including the Women and Children Protection Desk and the Anti-Cybercrime Group: 591 Del Rosario Street, Catbalogan City Proper. Contact: 0905 310 7114
+- City Social Welfare and Development Office (CSWDO): Ground Floor, Municipal Hall, Rizal Ave. Contact: (055) 356 1069
+- DOLE: 3rd Floor, Tia Anita's Bldg., Brgy. Mabini. Contact: (055) 832 5778
+- DAR: Yuna Bldg., San Francisco Street corner Taft Avenue, Brgy. 7. Contact: (055) 543 9620
+- DTI: WSM Building, Del Rosario Extension corner McKinley Street. Contact: (055) 251 2196
+- NBI: Imelda Rd, Catbalogan City Proper. Contact: (055) 251 5984
+- Municipal Trial Court in Cities (MTCC): Arteche Blvd, Catbalogan City Proper. Contact: 0925 888 6873
+- Public Attorney's Office (PAO), for free legal advice: Hall of Justice Building, Arteche Blvd. Contact: (055) 544 3407
+- Emergency: call 911
+
 ## Not sure?
 Use the "Where should I report?" guide in this app, or go to the Barangay Hall. Barangay officials can tell you if your complaint is covered and where to bring it if it is not.
 TXT,
