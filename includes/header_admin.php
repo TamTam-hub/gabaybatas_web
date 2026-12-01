@@ -4,6 +4,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>GabayBatas — Admin Portal</title>
+    <!-- Each page writes its own styles at the end, so while a slow connection is still loading the page,
+         the main area waits until the whole page (styles included) is in; then it appears already styled.
+         If the script never runs, the content still shows after 2 seconds. -->
+    <style>.gb-loading .main{visibility:hidden;animation:gbShowMain 0s 2s forwards}@keyframes gbShowMain{to{visibility:visible}}</style>
+    <script>document.documentElement.classList.add('gb-loading');document.addEventListener('DOMContentLoaded',function(){document.documentElement.classList.remove('gb-loading');});</script>
     <?php require_once __DIR__ . '/brand_mark.php'; echo gabaybatas_favicon_links('../'); ?>
     <link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,wght@0,500;0,700;1,500&family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link href="https://unicons.iconscout.com/release/v4.0.8/css/line.css" rel="stylesheet">
