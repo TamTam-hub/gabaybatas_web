@@ -101,7 +101,7 @@ if ($idColumn === null || $displayIdColumn === null || $residentColumn === null)
                 </div>
                 <div class="user-text">
                     <strong><?= htmlspecialchars($_SESSION['name'] ?? 'Barangay Official') ?></strong>
-                    <span>Barangay Administrator</span>
+                    <span>Barangay Staff</span>
                 </div>
             </div>
         </div>

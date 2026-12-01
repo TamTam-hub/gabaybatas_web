@@ -103,7 +103,7 @@ $statusColor = kp_status_color($currentStatus);
 				<div class="user-avatar"><i class="uil uil-user"></i></div>
 				<div class="user-text">
 					<strong><?= htmlspecialchars($actorName) ?></strong>
-					<span>Barangay Administrator</span>
+					<span>Barangay Staff</span>
 				</div>
 			</div>
 		</div>

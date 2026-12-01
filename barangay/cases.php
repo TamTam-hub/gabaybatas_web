@@ -82,7 +82,7 @@ $result = $conn->query($query);
                 <div class="user-avatar"><i class="uil uil-user"></i></div>
                 <div class="user-text">
                     <strong><?= htmlspecialchars($_SESSION['name'] ?? 'Barangay Official') ?></strong>
-                    <span>Barangay Administrator</span>
+                    <span>Barangay Staff</span>
                 </div>
             </div>
         </div>
